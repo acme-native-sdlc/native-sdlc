@@ -27,6 +27,7 @@ Implement approved GitHub Spec Issues (`ready` label) cleanly in an isolated Scr
    - Use `WITH USER_MODE` / `Security.stripInaccessible` for CRUD/FLS enforcement.
    - Bulkify all Triggers, Handlers, Invocable Actions, and Flows (zero SOQL/DML in loops).
    - Put all access grants in modular Permission Sets—never Profiles.
+   - Whenever creating a RecordPage FlexiPage, ALWAYS include the corresponding `<actionOverrides>` (`actionName: View`, `type: Flexipage`, `formFactor: Large`) in `objects/<Object>/<Object>.object-meta.xml` so the page activates automatically as Org Default with zero manual UI clicks.
 5. Push and verify in the Scratch Org:
    ```bash
    sf project deploy start --target-org feat-<issue-num>

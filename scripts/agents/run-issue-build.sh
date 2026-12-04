@@ -4,7 +4,24 @@
 # Supports AGENT_CLI=agy (default on local Mac) or AGENT_CLI=gemini (portable CI/Linux runner).
 set -euo pipefail
 
-ISSUE_NUM="${1:?Usage: bash scripts/agents/run-issue-build.sh <github-issue-number>}"
+ISSUE_NUM="${1:-}"
+
+# Auto-load local .env (gitignored) so ACME_BOT_GH_TOKEN is available for PR creation
+if [[ -f ".env" ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source ".env"
+  set +a
+fi
+
+if [[ -z "${ISSUE_NUM}" ]]; then
+  ISSUE_NUM=$(gh issue list --label ready --state open --limit 1 --json number --jq '.[0].number // empty')
+  if [[ -z "${ISSUE_NUM}" ]]; then
+    echo "Usage: bash scripts/agents/run-issue-build.sh <github-issue-number> (no open 'ready' issues found)"
+    exit 1
+  fi
+  echo "==> Auto-selected open 'ready' Issue #${ISSUE_NUM}"
+fi
 AGENT_CLI="${AGENT_CLI:-agy}"
 AGY_EFFORT="${AGY_EFFORT:-medium}"
 AGY_MODEL="${AGY_MODEL:-}"
@@ -12,7 +29,7 @@ AGY_MODEL="${AGY_MODEL:-}"
 run_agent() {
   local prompt="$1"
   if [[ "${AGENT_CLI}" == "agy" ]]; then
-    local cmd=(agy --mode auto --effort "${AGY_EFFORT}")
+    local cmd=(agy --dangerously-skip-permissions --effort "${AGY_EFFORT}")
     if [[ -n "${AGY_MODEL}" ]]; then
       cmd+=(--model "${AGY_MODEL}")
     fi

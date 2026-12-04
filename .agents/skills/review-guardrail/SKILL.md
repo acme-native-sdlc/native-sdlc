@@ -24,6 +24,7 @@ Perform an independent, adversarial technical audit on every Pull Request before
    - Explicit sharing model (`with sharing` / justified `without sharing`).
    - CRUD/FLS enforced (`WITH USER_MODE` or `stripInaccessible`).
    - Bulk-safe (no SOQL/DML in loops, no recursive trigger hazards, Flow entry conditions tightened).
+   - Zero manual UI activation drift: if the diff adds a RecordPage FlexiPage, verify `<actionOverrides>` activation metadata is included in `objects/<Object>/<Object>.object-meta.xml`.
 4. **Anti-Gaming Test Audit:**
    - Verify tests contain meaningful `Assert.*` statements (reject assertion-free coverage padding).
    - Verify 200-record bulk test and `System.runAs` negative security test exist.
