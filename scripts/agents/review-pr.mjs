@@ -11,7 +11,8 @@ const ghToken = process.env.GITHUB_TOKEN;
 const repo = process.env.GITHUB_REPOSITORY; // owner/repo
 const prNumber = process.env.PR_NUMBER;
 const baseRef = process.env.BASE_REF || 'origin/main';
-const model = process.env.GEMINI_MODEL || 'gemini-2.5-pro';
+const model = process.env.GEMINI_MODEL || 'gemini-4-neon';
+const thinkingLevel = process.env.GEMINI_THINKING_LEVEL || 'medium';
 
 if (!apiKey) {
     console.log('::notice::GEMINI_API_KEY secret not configured yet. Skipping Review & Guardrail Agent audit.');
@@ -98,6 +99,7 @@ const schema = {
 const review = await generateStructuredJson({
     apiKey,
     model,
+    thinkingLevel,
     systemInstruction: `${agentsRules}\n\n${reviewSkill}`,
     prompt: [
         `## Pull Request #${prNumber}: ${pr.title}`,

@@ -5,10 +5,11 @@ const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 export async function generateStructuredJson({
     apiKey,
-    model = 'gemini-2.5-pro',
+    model = 'gemini-4-neon',
     systemInstruction,
     prompt,
     responseSchema,
+    thinkingLevel = 'medium',
     temperature = 0.1,
 }) {
     const url = `${API_BASE}/${encodeURIComponent(model)}:generateContent`;
@@ -21,6 +22,7 @@ export async function generateStructuredJson({
             temperature,
             responseMimeType: 'application/json',
             responseSchema,
+            ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
         },
     };
 

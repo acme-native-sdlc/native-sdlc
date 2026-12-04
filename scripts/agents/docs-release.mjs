@@ -13,7 +13,8 @@ const ghToken = process.env.GITHUB_TOKEN;
 const repo = process.env.GITHUB_REPOSITORY;
 const fromRef = process.env.FROM_REF || 'HEAD~1';
 const toRef = process.env.TO_REF || 'HEAD';
-const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const model = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+const thinkingLevel = process.env.GEMINI_THINKING_LEVEL || 'medium';
 const uatDeployed = process.env.UAT_DEPLOYED === 'true';
 
 function notifySlack(channel, text) {
@@ -75,6 +76,7 @@ const docsSkill = fs.readFileSync('.agents/skills/docs-release/SKILL.md', 'utf8'
 const result = await generateStructuredJson({
     apiKey,
     model,
+    thinkingLevel,
     systemInstruction: docsSkill,
     prompt: [
         `Merged PR #${pr.number}: ${pr.title}`,

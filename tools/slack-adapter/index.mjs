@@ -17,7 +17,8 @@ const SLACK_BOT_TOKEN = process.env.SLACK_BOT_TOKEN;
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GH_TOKEN = process.env.ACME_BOT_GH_TOKEN || process.env.GH_TOKEN;
 const GITHUB_REPO = process.env.GITHUB_REPOSITORY || 'acme-native-sdlc/native-sdlc';
-const GEMINI_MODEL = process.env.GEMINI_SPEC_MODEL || 'gemini-2.5-flash';
+const GEMINI_MODEL = process.env.GEMINI_SPEC_MODEL || 'gemini-4-hydrogen';
+const GEMINI_THINKING = process.env.GEMINI_SPEC_THINKING || 'medium';
 
 for (const [k, v] of Object.entries({ SLACK_APP_TOKEN, SLACK_BOT_TOKEN, GEMINI_API_KEY, GH_TOKEN })) {
     if (!v) {
@@ -104,6 +105,7 @@ async function handleMention(event) {
     const spec = await generateStructuredJson({
         apiKey: GEMINI_API_KEY,
         model: GEMINI_MODEL,
+        thinkingLevel: GEMINI_THINKING,
         systemInstruction: `${specSkill}\n\nUse this exact GitHub Issue template structure:\n${specTemplate}`,
         prompt: [
             `Requester: ${requester} (Slack channel ${channel}, thread ${threadTs})`,

@@ -6,11 +6,18 @@ set -euo pipefail
 
 ISSUE_NUM="${1:?Usage: bash scripts/agents/run-issue-build.sh <github-issue-number>}"
 AGENT_CLI="${AGENT_CLI:-agy}"
+AGY_EFFORT="${AGY_EFFORT:-medium}"
+AGY_MODEL="${AGY_MODEL:-}"
 
 run_agent() {
   local prompt="$1"
   if [[ "${AGENT_CLI}" == "agy" ]]; then
-    agy --mode auto -p "${prompt}"
+    local cmd=(agy --mode auto --effort "${AGY_EFFORT}")
+    if [[ -n "${AGY_MODEL}" ]]; then
+      cmd+=(--model "${AGY_MODEL}")
+    fi
+    cmd+=(-p "${prompt}")
+    "${cmd[@]}"
   else
     "${AGENT_CLI}" -y -p "${prompt}"
   fi
