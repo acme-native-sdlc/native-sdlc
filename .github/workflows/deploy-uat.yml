@@ -1,0 +1,92 @@
+name: Deploy Delta to UAT & Archive Release Docs
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/releases/**"
+      - "README.md"
+      - "ARCHITECTURE.md"
+
+permissions:
+  contents: write
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: deploy-uat
+  cancel-in-progress: false
+
+jobs:
+  deploy-uat:
+    name: Snapshot, Delta Deploy to UAT & Release Notes
+    runs-on: ubuntu-latest
+    environment: uat
+    steps:
+      - name: Checkout (full history + tags for SGD)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve Self-Healing UAT Baseline (env/uat tag)
+        id: refs
+        run: |
+          git fetch --tags --force
+          FROM_REF=$(ENV_TAG="env/uat" bash scripts/ci/resolve-from-ref.sh)
+          echo "Resolved UAT FROM_REF=${FROM_REF} -> TO_REF=${GITHUB_SHA}"
+          echo "from_ref=${FROM_REF}" >> "${GITHUB_OUTPUT}"
+
+      - name: Authenticate UAT Org
+        id: auth
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SF_UAT_AUTH_URL }}
+        run: |
+          if [ -z "${SFDX_AUTH_URL}" ]; then
+            echo "::notice::SF_UAT_AUTH_URL secret not configured yet. Skipping UAT org deploy."
+            echo "has_auth=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          npm install --global @salesforce/cli
+          echo "y" | sf plugins install sfdx-git-delta
+          echo "${SFDX_AUTH_URL}" > /tmp/uat.auth
+          sf org login sfdx-url --sfdx-url-file /tmp/uat.auth --alias uat-target
+          rm -f /tmp/uat.auth
+          echo "has_auth=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Run Pre-Deploy Rollback Snapshot & Delta Deploy
+        if: steps.auth.outputs.has_auth == 'true'
+        env:
+          FROM_REF: ${{ steps.refs.outputs.from_ref }}
+          TO_REF: ${{ github.sha }}
+          TARGET_ORG: uat-target
+          ALLOW_DESTRUCTIVE_CHANGES: "true"
+        run: |
+          bash scripts/ci/delta-deploy.sh
+          git tag -f env/uat "${GITHUB_SHA}"
+          git push origin refs/tags/env/uat --force
+
+      - name: Archive Pre-Deploy Rollback Snapshot
+        if: always() && hashFiles('rollback-snapshot/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: uat-rollback-snapshot-${{ github.sha }}
+          path: rollback-snapshot/
+          retention-days: 30
+
+      - name: Run Docs & Release Agent (Archive Spec + Notify Slack)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_DOCS_MODEL || 'gemini-2.5-flash' }}
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_EXTERNAL_CHANNEL: ${{ vars.SLACK_EXTERNAL_CHANNEL }}
+          SLACK_OPS_CHANNEL: ${{ vars.SLACK_OPS_CHANNEL }}
+          FROM_REF: ${{ steps.refs.outputs.from_ref }}
+          TO_REF: ${{ github.sha }}
+          UAT_DEPLOYED: ${{ steps.auth.outputs.has_auth }}
+        run: node scripts/agents/docs-release.mjs

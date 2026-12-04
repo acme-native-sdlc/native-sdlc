@@ -1,0 +1,42 @@
+# Salesforce Code Analyzer v5 Configuration
+# Docs: https://developer.salesforce.com/docs/platform/salesforce-code-analyzer/overview
+
+ignores:
+  files:
+    - "**/node_modules/**"
+    - "**/.sf/**"
+    - "**/.sfdx/**"
+    - "**/.agents/**"
+    - "**/scripts/**"
+    - "**/tools/**"
+    - "**/__tests__/**"
+    - "**/*.test.js"
+
+engines:
+  pmd:
+    disable_engine: false
+  eslint:
+    disable_engine: false
+  retire-js:
+    disable_engine: false
+  flow:
+    disable_engine: false
+  regex:
+    disable_engine: false
+
+rules:
+  pmd:
+    ApexSOQLInjection:
+      severity: 1
+    AvoidSoqlInLoops:
+      severity: 1
+    AvoidDmlStatementsInLoops:
+      severity: 1
+    ApexCRUDViolation:
+      severity: 2
+    ApexSharingViolations:
+      severity: 2
+    ApexUnitTestClassShouldHaveAsserts:
+      severity: 2
+    OperationWithLimitsInLoop:
+      severity: 2

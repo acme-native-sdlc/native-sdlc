@@ -1,0 +1,151 @@
+name: PR Validation & Guardrails
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+  issues: read
+
+jobs:
+  guardrails-and-static-analysis:
+    name: Guardrails, Jest & Code Analyzer v5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history for SGD)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Java 21 (for PMD / Graph Engine)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Install Salesforce CLI & plugins
+        run: |
+          npm install --global @salesforce/cli
+          echo "y" | sf plugins install sfdx-git-delta
+          echo "y" | sf plugins install @salesforce/plugin-code-analyzer
+
+      - name: Run No-Gearset Guardrails (Profile Ban + Destructive Gate)
+        env:
+          FROM_REF: origin/${{ github.base_ref }}
+          TO_REF: HEAD
+          ALLOW_DESTRUCTIVE_CHANGES: ${{ contains(github.event.pull_request.labels.*.name, 'destructive-approved') }}
+        run: bash scripts/ci/check-guardrails.sh
+
+      - name: Install project dependencies, Lint & LWC Jest
+        run: |
+          npm ci
+          npm run lint
+          npm run test:unit
+
+      - name: Run Salesforce Code Analyzer v5
+        run: |
+          mkdir -p reports
+          sf code-analyzer run \
+            --rule-selector Recommended \
+            --config-file code-analyzer.yml \
+            --workspace force-app \
+            --output-file reports/code-analyzer.sarif \
+            --output-file reports/code-analyzer.json \
+            --severity-threshold 2
+
+      - name: Archive Code Analyzer Report
+        if: always() && hashFiles('reports/code-analyzer.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-analyzer-report-${{ github.run_id }}
+          path: reports/
+          retention-days: 14
+
+      - name: Upload SARIF to GitHub Security
+        if: always() && hashFiles('reports/code-analyzer.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: reports/code-analyzer.sarif
+          category: code-analyzer
+
+  review-agent:
+    name: Review & Guardrail Agent Audit
+    needs: guardrails-and-static-analysis
+    runs-on: ubuntu-latest
+    # Restrict LLM agent execution on Public repos to trusted repo members/collaborators
+    if: always() && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association)
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download Code Analyzer Report (if present)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: code-analyzer-report-${{ github.run_id }}
+          path: reports/
+
+      - name: Run Adversarial PR Audit (github-actions[bot])
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_REVIEW_MODEL || 'gemini-2.5-pro' }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: origin/${{ github.base_ref }}
+        run: node scripts/agents/review-pr.mjs
+
+  org-delta-validate:
+    name: Delta Validation Against Target Org
+    needs: guardrails-and-static-analysis
+    runs-on: ubuntu-latest
+    # Conserves Free DE org limits during PoC; runs when PR has 'ready-for-ci' label
+    if: contains(github.event.pull_request.labels.*.name, 'ready-for-ci')
+    steps:
+      - name: Checkout (full history for SGD)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Authenticate Target Org (UAT)
+        id: auth
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SF_UAT_AUTH_URL }}
+        run: |
+          if [ -z "${SFDX_AUTH_URL}" ]; then
+            echo "::notice::SF_UAT_AUTH_URL secret not configured yet. Skipping org validation."
+            echo "has_auth=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          npm install --global @salesforce/cli
+          echo "y" | sf plugins install sfdx-git-delta
+          echo "${SFDX_AUTH_URL}" > /tmp/uat.auth
+          sf org login sfdx-url --sfdx-url-file /tmp/uat.auth --alias uat-target
+          rm -f /tmp/uat.auth
+          echo "has_auth=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Run Delta Validation
+        if: steps.auth.outputs.has_auth == 'true'
+        env:
+          FROM_REF: origin/${{ github.base_ref }}
+          TO_REF: HEAD
+          TARGET_ORG: uat-target
+          ALLOW_DESTRUCTIVE_CHANGES: ${{ contains(github.event.pull_request.labels.*.name, 'destructive-approved') }}
+        run: bash scripts/ci/delta-validate.sh

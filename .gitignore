@@ -1,0 +1,34 @@
+# Salesforce DX
+.sf/
+.sfdx/
+.localdevserver/
+
+# Synced third-party Salesforce skills (keep practice playbooks tracked in Git)
+.agents/skills/*
+!.agents/skills/spec/
+!.agents/skills/builder/
+!.agents/skills/qa-test/
+!.agents/skills/review-guardrail/
+!.agents/skills/docs-release/
+
+# CI / Delta / Reports
+delta/
+reports/
+rollback-snapshot/
+code-analyzer-results-*
+
+# Node
+node_modules/
+npm-debug.log*
+coverage/
+
+# Secrets & local env
+.env
+.env.*
+*.key
+*.crt
+*.pem
+
+# OS / IDE
+.DS_Store
+.vscode/settings.json

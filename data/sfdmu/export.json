@@ -1,0 +1,14 @@
+{
+  "objects": [
+    {
+      "query": "SELECT Name, Type, Industry, AnnualRevenue FROM Account WHERE Name LIKE 'Acme%'",
+      "operation": "Upsert",
+      "externalId": "Name"
+    },
+    {
+      "query": "SELECT Name, AccountId, StageName, CloseDate, Amount FROM Opportunity WHERE Name LIKE 'Acme%'",
+      "operation": "Upsert",
+      "externalId": "Name"
+    }
+  ]
+}

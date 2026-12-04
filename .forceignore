@@ -1,0 +1,6 @@
+package.xml
+**/jsconfig.json
+**/.eslintrc.json
+**/__tests__/**
+**/lwc/**/__mocks__/**
+.DS_Store

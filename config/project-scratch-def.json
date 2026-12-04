@@ -1,0 +1,19 @@
+{
+  "orgName": "Acme Corp - Native SDLC Scratch",
+  "edition": "Developer",
+  "hasSampleData": false,
+  "features": [
+    "EnableSetPasswordInApi"
+  ],
+  "settings": {
+    "lightningExperienceSettings": {
+      "enableS1DesktopEnabled": true
+    },
+    "mobileSettings": {
+      "enableS1EncryptedStoragePref2": false
+    },
+    "securitySettings": {
+      "enableAdminLoginAsAnyUser": true
+    }
+  }
+}

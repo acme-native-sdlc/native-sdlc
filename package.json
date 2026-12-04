@@ -1,0 +1,29 @@
+{
+  "name": "native-sdlc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-Native Salesforce SDLC & DevOps Vanilla Practice Template",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "skills:sync": "bash scripts/sync-skills.sh",
+    "lint": "eslint --no-error-on-unmatched-pattern \"force-app/**/lwc/**/*.js\"",
+    "test:unit": "sfdx-lwc-jest -- --passWithNoTests",
+    "test:unit:coverage": "sfdx-lwc-jest --coverage -- --passWithNoTests",
+    "scan": "mkdir -p reports && sf code-analyzer run --rule-selector Recommended --config-file code-analyzer.yml --workspace force-app --output-file reports/code-analyzer.sarif --severity-threshold 2",
+    "ci:guardrails": "bash scripts/ci/check-guardrails.sh",
+    "ci:validate": "bash scripts/ci/delta-validate.sh",
+    "ci:deploy": "bash scripts/ci/delta-deploy.sh",
+    "ci:snapshot": "bash scripts/ci/rollback-snapshot.sh",
+    "agent:review": "node scripts/agents/review-pr.mjs",
+    "agent:docs": "node scripts/agents/docs-release.mjs"
+  },
+  "devDependencies": {
+    "@salesforce/eslint-config-lwc": "^4.1.2",
+    "@salesforce/sfdx-lwc-jest": "^7.9.0",
+    "eslint": "^9.15.0",
+    "prettier": "^3.4.2",
+    "prettier-plugin-apex": "^2.4.0"
+  }
+}

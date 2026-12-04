@@ -1,0 +1,185 @@
+name: Deploy Delta to Production (Validate -> HITL Gate 3 -> Quick Deploy)
+
+on:
+  workflow_dispatch:
+    inputs:
+      from_ref:
+        description: "Optional baseline ref (leave blank to auto-use env/prod tag)"
+        required: false
+        default: ""
+      to_ref:
+        description: "Release Git ref (default: main)"
+        required: true
+        default: "main"
+      allow_destructive:
+        description: "Allow destructiveChanges (explicit human approval)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  validate-production:
+    name: "Stage 1: Snapshot & Pre-Validate Against Production"
+    runs-on: ubuntu-latest
+    outputs:
+      job_id: ${{ steps.validate.outputs.job_id }}
+      from_ref: ${{ steps.refs.outputs.from_ref }}
+      to_sha: ${{ steps.refs.outputs.to_sha }}
+    steps:
+      - name: Checkout (full history + tags for SGD)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve Production Baseline & Target SHA
+        id: refs
+        env:
+          INPUT_FROM_REF: ${{ inputs.from_ref }}
+          INPUT_TO_REF: ${{ inputs.to_ref }}
+        run: |
+          git fetch --tags --force
+          TO_SHA=$(git rev-parse "${INPUT_TO_REF}")
+          git checkout "${TO_SHA}"
+          FROM_REF=$(ENV_TAG="env/prod" EXPLICIT_FROM_REF="${INPUT_FROM_REF}" bash scripts/ci/resolve-from-ref.sh)
+          echo "Resolved Prod FROM_REF=${FROM_REF} -> TO_SHA=${TO_SHA}"
+          echo "from_ref=${FROM_REF}" >> "${GITHUB_OUTPUT}"
+          echo "to_sha=${TO_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install Salesforce CLI & SGD
+        run: |
+          npm install --global @salesforce/cli
+          echo "y" | sf plugins install sfdx-git-delta
+
+      - name: Authenticate Production Org
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SF_PROD_AUTH_URL }}
+        run: |
+          if [ -z "${SFDX_AUTH_URL}" ]; then
+            echo "::error::SF_PROD_AUTH_URL repository secret is required for Production validation."
+            exit 1
+          fi
+          echo "${SFDX_AUTH_URL}" > /tmp/prod.auth
+          sf org login sfdx-url --sfdx-url-file /tmp/prod.auth --alias prod-target
+          rm -f /tmp/prod.auth
+
+      - name: Run Guardrails Check
+        env:
+          FROM_REF: ${{ steps.refs.outputs.from_ref }}
+          TO_REF: ${{ steps.refs.outputs.to_sha }}
+          ALLOW_DESTRUCTIVE_CHANGES: ${{ inputs.allow_destructive }}
+        run: bash scripts/ci/check-guardrails.sh
+
+      - name: Capture Pre-Deploy Production Rollback Snapshot
+        env:
+          DELTA_DIR: delta
+          TARGET_ORG: prod-target
+        run: bash scripts/ci/rollback-snapshot.sh
+
+      - name: Archive Production Rollback Snapshot (90 days)
+        if: always() && hashFiles('rollback-snapshot/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-rollback-snapshot-${{ steps.refs.outputs.to_sha }}-${{ github.run_id }}
+          path: rollback-snapshot/
+          retention-days: 90
+
+      - name: Pre-Validate Delta on Production (Generate Quick-Deploy Job ID)
+        id: validate
+        env:
+          FROM_REF: ${{ steps.refs.outputs.from_ref }}
+          TO_REF: ${{ steps.refs.outputs.to_sha }}
+          DELTA_DIR: delta
+          TARGET_ORG: prod-target
+          ALLOW_DESTRUCTIVE_CHANGES: ${{ inputs.allow_destructive }}
+          OUTPUT_JOB_ID_FILE: /tmp/prod_job_id.txt
+        run: |
+          bash scripts/ci/delta-validate.sh
+          JOB_ID=""
+          if [ -f /tmp/prod_job_id.txt ]; then
+            JOB_ID=$(cat /tmp/prod_job_id.txt)
+          fi
+          echo "job_id=${JOB_ID}" >> "${GITHUB_OUTPUT}"
+
+      - name: Notify Slack (#ops) — Awaiting HITL Gate 3 Approval
+        if: success()
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL: ${{ vars.SLACK_OPS_CHANNEL }}
+          SLACK_TEXT: "⏳ *Prod Release Pre-Validated* (Job `${{ steps.validate.outputs.job_id || 'no-op' }}`, snapshot archived) — <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Approve HITL Gate 3 to Quick Deploy>"
+        run: bash scripts/ci/slack-notify.sh
+
+  quick-deploy-production:
+    name: "Stage 2: HITL Gate 3 Approval & Quick Deploy to Production"
+    needs: validate-production
+    runs-on: ubuntu-latest
+    # Configure Required Reviewers on 'production' Environment in GitHub Settings (HITL Gate 3)
+    environment: production
+    steps:
+      - name: Checkout (full history + tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Salesforce CLI & SGD
+        run: |
+          npm install --global @salesforce/cli
+          echo "y" | sf plugins install sfdx-git-delta
+
+      - name: Authenticate Production Org
+        env:
+          SFDX_AUTH_URL: ${{ secrets.SF_PROD_AUTH_URL }}
+        run: |
+          echo "${SFDX_AUTH_URL}" > /tmp/prod.auth
+          sf org login sfdx-url --sfdx-url-file /tmp/prod.auth --alias prod-target
+          rm -f /tmp/prod.auth
+
+      - name: Execute Quick Deploy (with Delta Deploy Fallback) & Advance env/prod Tag
+        env:
+          JOB_ID: ${{ needs.validate-production.outputs.job_id }}
+          FROM_REF: ${{ needs.validate-production.outputs.from_ref }}
+          TO_SHA: ${{ needs.validate-production.outputs.to_sha }}
+          ALLOW_DESTRUCTIVE_CHANGES: ${{ inputs.allow_destructive }}
+        run: |
+          git fetch --tags --force
+          git checkout "${TO_SHA}"
+          if [ -n "${JOB_ID}" ]; then
+            echo "==> Attempting Quick Deploy for validated Job ID: ${JOB_ID}..."
+            if ! sf project deploy quick --job-id "${JOB_ID}" --target-org prod-target --wait 15; then
+              echo "::warning::Quick Deploy not eligible (e.g., zero Apex tests in org); falling back to validated delta deploy..."
+              SKIP_SNAPSHOT=true TARGET_ORG=prod-target FROM_REF="${FROM_REF}" TO_REF="${TO_SHA}" bash scripts/ci/delta-deploy.sh
+            fi
+          else
+            echo "==> No metadata changes required deployment."
+          fi
+          RELEASE_TAG="release-$(date -u +%Y%m%d-%H%M%S)"
+          git tag -f env/prod "${TO_SHA}"
+          git tag "${RELEASE_TAG}" "${TO_SHA}"
+          git push origin refs/tags/env/prod --force
+          git push origin "refs/tags/${RELEASE_TAG}"
+
+      - name: Notify Slack (#external & #ops) — Production Live
+        if: success()
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          OPS_CHANNEL: ${{ vars.SLACK_OPS_CHANNEL }}
+          EXTERNAL_CHANNEL: ${{ vars.SLACK_EXTERNAL_CHANNEL }}
+          RELEASE_TEXT: "🚀 *Production Release Live* (`${{ needs.validate-production.outputs.to_sha }}`) — HITL Gate 3 approved, Quick Deployed, and pre-deploy rollback snapshot archived."
+        run: |
+          SLACK_CHANNEL="${OPS_CHANNEL}" SLACK_TEXT="${RELEASE_TEXT}" bash scripts/ci/slack-notify.sh
+          SLACK_CHANNEL="${EXTERNAL_CHANNEL}" SLACK_TEXT="${RELEASE_TEXT}" bash scripts/ci/slack-notify.sh

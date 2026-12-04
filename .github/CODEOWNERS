@@ -1,0 +1,6 @@
+# Default CODEOWNERS — Architect (@tc-wayne) owns HITL Gate 2 reviews
+* @tc-wayne
+/scripts/ci/ @tc-wayne
+/scripts/agents/ @tc-wayne
+/.github/ @tc-wayne
+/.agents/ @tc-wayne
