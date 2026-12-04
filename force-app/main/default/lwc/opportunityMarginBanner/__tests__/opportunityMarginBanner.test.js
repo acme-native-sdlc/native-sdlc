@@ -133,4 +133,87 @@ describe('c-opportunity-margin-banner', () => {
         expect(errorBox).not.toBeNull();
         expect(errorBox.textContent).toContain('Unable to load Opportunity margin details.');
     });
+
+    it('updates cleanly when navigating across multiple Opportunity records (Spec #3 Bulk)', async () => {
+        const element = mountComponent('006000000000101AAA');
+
+        getRecord.emit({
+            apiName: 'Opportunity',
+            id: '006000000000101AAA',
+            fields: {
+                Discount_Percent__c: { value: 5 },
+                Deal_Desk_Status__c: { value: 'Not Required' }
+            }
+        });
+        await flushPromises();
+        expect(element.shadowRoot.querySelector('[data-testid="margin-banner"]').dataset.status).toBe('green');
+
+        element.recordId = '006000000000102AAA';
+        getRecord.emit({
+            apiName: 'Opportunity',
+            id: '006000000000102AAA',
+            fields: {
+                Discount_Percent__c: { value: 27 },
+                Deal_Desk_Status__c: { value: 'Pending Approval' }
+            }
+        });
+        await flushPromises();
+        const redBanner = element.shadowRoot.querySelector('[data-testid="margin-banner"]');
+        const statusBadge = element.shadowRoot.querySelector('[data-testid="deal-desk-status"]');
+        expect(redBanner.dataset.status).toBe('red');
+        expect(statusBadge).not.toBeNull();
+        expect(statusBadge.textContent.trim()).toBe('Pending Approval');
+
+        element.recordId = '006000000000103AAA';
+        getRecord.emit({
+            apiName: 'Opportunity',
+            id: '006000000000103AAA',
+            fields: {
+                Discount_Percent__c: { value: 14 },
+                Deal_Desk_Status__c: { value: 'Not Required' }
+            }
+        });
+        await flushPromises();
+        expect(element.shadowRoot.querySelector('[data-testid="margin-banner"]').dataset.status).toBe('yellow');
+        expect(element.shadowRoot.querySelector('[data-testid="deal-desk-status"]')).toBeNull();
+    });
+
+    it('renders safely when Deal Desk fields are omitted by FLS for unauthorized user (Spec #3 Security)', async () => {
+        const element = mountComponent('006000000000201AAA');
+
+        getRecord.emit({
+            apiName: 'Opportunity',
+            id: '006000000000201AAA',
+            fields: {}
+        });
+        await flushPromises();
+
+        const banner = element.shadowRoot.querySelector('[data-testid="margin-banner"]');
+        const errorBox = element.shadowRoot.querySelector('[data-testid="margin-error"]');
+        const statusBadge = element.shadowRoot.querySelector('[data-testid="deal-desk-status"]');
+        expect(errorBox).toBeNull();
+        expect(banner).not.toBeNull();
+        expect(banner.dataset.status).toBe('green');
+        expect(statusBadge).toBeNull();
+    });
+
+    it('renders error alert without exposing restricted fields on INSUFFICIENT_ACCESS wire error (Spec #3 Security)', async () => {
+        const element = mountComponent('006000000000202AAA');
+
+        getRecord.error({
+            status: 403,
+            body: {
+                errorCode: 'INSUFFICIENT_ACCESS',
+                message: 'You do not have access to Deal_Desk_Status__c or Discount_Percent__c.'
+            }
+        });
+        await flushPromises();
+
+        const banner = element.shadowRoot.querySelector('[data-testid="margin-banner"]');
+        const errorBox = element.shadowRoot.querySelector('[data-testid="margin-error"]');
+        expect(banner).toBeNull();
+        expect(errorBox).not.toBeNull();
+        expect(errorBox.textContent).toContain('Unable to load Opportunity margin details.');
+        expect(errorBox.textContent).not.toContain('Discount_Percent__c');
+    });
 });
