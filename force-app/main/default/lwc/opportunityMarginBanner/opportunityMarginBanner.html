@@ -1,0 +1,47 @@
+<template>
+    <template lwc:if={hasRecord}>
+        <div
+            class={bannerClass}
+            role="status"
+            aria-live="polite"
+            data-testid="margin-banner"
+            data-status={marginLevel}
+        >
+            <lightning-icon
+                icon-name={iconName}
+                alternative-text={statusTitle}
+                size="small"
+                variant={iconVariant}
+                class="slds-m-right_x-small"
+            ></lightning-icon>
+            <div class="slds-text-align_left">
+                <strong data-testid="margin-title">{statusTitle}: </strong>
+                <span data-testid="margin-message">{statusMessage}</span>
+                <template lwc:if={isRed}>
+                    <span
+                        class="slds-badge slds-m-left_small"
+                        data-testid="deal-desk-status"
+                    >
+                        {dealDeskStatus}
+                    </span>
+                </template>
+            </div>
+        </div>
+    </template>
+    <template lwc:if={hasError}>
+        <div
+            class="slds-notify slds-notify_alert slds-theme_error slds-m-bottom_small"
+            role="alert"
+            data-testid="margin-error"
+        >
+            <lightning-icon
+                icon-name="utility:error"
+                alternative-text="Error"
+                size="small"
+                variant="inverse"
+                class="slds-m-right_x-small"
+            ></lightning-icon>
+            <span>Unable to load Opportunity margin details.</span>
+        </div>
+    </template>
+</template>
