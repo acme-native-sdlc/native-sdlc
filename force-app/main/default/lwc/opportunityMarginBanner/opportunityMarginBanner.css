@@ -1,0 +1,5 @@
+.banner-container {
+    border-radius: var(--slds-g-radius-border-2, 0.25rem);
+    justify-content: flex-start;
+    padding: var(--slds-g-spacing-3, 0.75rem) var(--slds-g-spacing-4, 1rem);
+}
