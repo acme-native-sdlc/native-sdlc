@@ -17,7 +17,8 @@
     "ci:deploy": "bash scripts/ci/delta-deploy.sh",
     "ci:snapshot": "bash scripts/ci/rollback-snapshot.sh",
     "agent:review": "node scripts/agents/review-pr.mjs",
-    "agent:docs": "node scripts/agents/docs-release.mjs"
+    "agent:docs": "node scripts/agents/docs-release.mjs",
+    "adapter:start": "node --env-file=.env tools/slack-adapter/index.mjs"
   },
   "devDependencies": {
     "@salesforce/eslint-config-lwc": "^4.1.2",
